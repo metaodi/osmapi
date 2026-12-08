@@ -270,6 +270,11 @@ class ChangesetMixin:
         created_before: str | None = None,
         only_open: bool = False,
         only_closed: bool = False,
+        changeset_ids: list[int] | None = None,
+        created_from: str | None = None,
+        created_to: str | None = None,
+        order: str | None = None,
+        limit: int | None = None,
     ) -> dict[int, dict[str, Any]]:
         """
         Returns a dict with the id of the changeset as key matching all criteria.
@@ -277,21 +282,43 @@ class ChangesetMixin:
         All parameters are optional. The bounding box is only applied if all
         four of `min_lon`, `min_lat`, `max_lon` and `max_lat` are given.
 
+        `closed_after` and `created_before` build the API's `time` filter:
+        changesets closed after `closed_after` and created before
+        `created_before`.
+
+        `changeset_ids` is a list of changeset ids to fetch in one request.
+
+        `created_from` and `created_to` build the API's `from`/`to` filter:
+        changesets created between `created_from` and `created_to`
+        (or now, if `created_to` is not given). This filter is separate
+        from `closed_after`/`created_before`, both can be combined.
+
+        `order` is either `"newest"` (default, newest first) or `"oldest"`.
+
+        `limit` is the maximum number of changesets to return. The API
+        rejects a value outside the range from 1 to its configured maximum
+        with `OsmApi.ApiError` (HTTP 400).
+
+        If the user given by `userid` or `username` does not exist,
+        `OsmApi.ElementNotFoundApiError` is raised.
+
         If only some of the bounding box values are given,
+        `ValueError` is raised.
+
+        If `created_to` is given without `created_from`, if `changeset_ids`
+        is an empty list, if `order` is neither `"newest"` nor `"oldest"`,
+        or if `order="oldest"` is combined with `closed_after` or
+        `created_before` (the API does not support that combination),
         `ValueError` is raised.
         """
         uri = "/api/0.6/changesets"
         params: dict[str, Any] = {}
-        bbox = (min_lon, min_lat, max_lon, max_lat)
-        if any(coord is not None for coord in bbox):
-            if any(coord is None for coord in bbox):
-                raise ValueError(
-                    "A bounding box needs all of min_lon, min_lat, max_lon "
-                    "and max_lat, got "
-                    f"min_lon={min_lon}, min_lat={min_lat}, "
-                    f"max_lon={max_lon}, max_lat={max_lat}"
-                )
-            params["bbox"] = ",".join(str(coord) for coord in bbox)
+        _validate_changesets_get_args(
+            closed_after, created_before, changeset_ids, created_from, created_to, order
+        )
+        bbox = self._bbox_param(min_lon, min_lat, max_lon, max_lat)
+        if bbox is not None:
+            params["bbox"] = bbox
         if userid:
             params["user"] = userid
         if username:
@@ -306,6 +333,16 @@ class ChangesetMixin:
             params["open"] = 1
         if only_closed:
             params["closed"] = 1
+        if changeset_ids is not None:
+            params["changesets"] = ",".join(str(cs_id) for cs_id in changeset_ids)
+        if created_from:
+            params["from"] = created_from
+        if created_to:
+            params["to"] = created_to
+        if order == "oldest":
+            params["order"] = order
+        if limit is not None:
+            params["limit"] = limit
 
         if params:
             uri += "?" + urllib.parse.urlencode(params)
@@ -413,3 +450,24 @@ class ChangesetMixin:
             dom.OsmResponseToDom(data, tag="changeset", single=True),
         )
         return dom.dom_parse_changeset(changeset, include_discussion=False)
+
+
+def _validate_changesets_get_args(
+    closed_after: str | None,
+    created_before: str | None,
+    changeset_ids: list[int] | None,
+    created_from: str | None,
+    created_to: str | None,
+    order: str | None,
+) -> None:
+    if changeset_ids is not None and not changeset_ids:
+        raise ValueError("changeset_ids must not be empty")
+    if created_to and not created_from:
+        raise ValueError("created_to requires created_from")
+    if order not in (None, "newest", "oldest"):
+        raise ValueError(f"order must be 'newest' or 'oldest', got {order!r}")
+    if order == "oldest" and (closed_after or created_before):
+        raise ValueError(
+            "order='oldest' can not be combined with closed_after or "
+            "created_before, use created_from/created_to instead"
+        )

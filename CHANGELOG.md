@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/) and this project follows [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Added
+- `changesets_get` gains `changeset_ids`, `created_from`/`created_to` (the API's `from`/`to` filter), `order` and `limit`. `order="oldest"` together with `closed_after`/`created_before` raises `ValueError`, because the API rejects that combination (see issue #226)
+- `notes_search` gains a bounding box (`min_lon`, `min_lat`, `max_lon`, `max_lat`), `userid`/`username`, `date_from`/`date_to`, `sort` and `order`, and `query` is now optional, as it is on the API side (see issue #226)
+
 ### Changed
 - Request bodies are now assembled with `xml.etree.ElementTree` instead of by concatenating strings, so escaping is handled by the standard library (see issue #56). The generated XML is unchanged apart from formatting
 - Raise the minimum `requests` version from `2.25.0` to `2.33.0`, which fixes [GHSA-9hjg-9r4m-mvj7](https://github.com/psf/requests/security/advisories/GHSA-9hjg-9r4m-mvj7) (a predictable temp file name in `requests.utils.extract_zipped_paths`, a function osmapi does not call, but the old floor still let Dependabot flag the declared range)

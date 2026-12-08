@@ -1107,3 +1107,73 @@ def test_changeset_close_server_error(auth_api, add_response):
     assert execinfo.value.status == 500
     # the changeset is still considered open, since closing it failed
     assert auth_api._current_changeset_id == 1414
+
+
+def test_changesets_get_by_ids(api, add_response):
+    resp = add_response(GET, "/changesets", filename="test_changesets_get.xml")
+
+    api.changesets_get(changeset_ids=[123, 456])
+
+    assert resp.calls[0].request.params == {"changesets": "123,456"}
+
+
+def test_changesets_get_empty_ids_raises(api):
+    with pytest.raises(ValueError, match="changeset_ids must not be empty"):
+        api.changesets_get(changeset_ids=[])
+
+
+def test_changesets_get_created_from_to(api, add_response):
+    resp = add_response(GET, "/changesets", filename="test_changesets_get.xml")
+
+    api.changesets_get(
+        created_from="2024-01-01T00:00:00Z", created_to="2024-06-01T00:00:00Z"
+    )
+
+    assert resp.calls[0].request.params == {
+        "from": "2024-01-01T00:00:00Z",
+        "to": "2024-06-01T00:00:00Z",
+    }
+
+
+def test_changesets_get_created_to_without_from_raises(api):
+    with pytest.raises(ValueError, match="created_to requires created_from"):
+        api.changesets_get(created_to="2024-06-01T00:00:00Z")
+
+
+def test_changesets_get_order_oldest_and_limit(api, add_response):
+    resp = add_response(GET, "/changesets", filename="test_changesets_get.xml")
+
+    api.changesets_get(created_from="2024-01-01T00:00:00Z", order="oldest", limit=10)
+
+    assert resp.calls[0].request.params == {
+        "from": "2024-01-01T00:00:00Z",
+        "order": "oldest",
+        "limit": "10",
+    }
+
+
+def test_changesets_get_order_newest_is_not_sent(api, add_response):
+    """`newest` is the API default, so no `order` parameter is sent."""
+    resp = add_response(GET, "/changesets", filename="test_changesets_get.xml")
+
+    api.changesets_get(order="newest")
+
+    assert resp.calls[0].request.params == {}
+
+
+def test_changesets_get_invalid_order_raises(api):
+    with pytest.raises(ValueError, match="order must be"):
+        api.changesets_get(order="random")
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"closed_after": "2024-01-01T00:00:00Z"},
+        {"created_before": "2024-06-01T00:00:00Z"},
+    ],
+)
+def test_changesets_get_order_oldest_with_time_raises(api, kwargs):
+    """The API rejects order=oldest together with the `time` filter."""
+    with pytest.raises(ValueError, match="order='oldest' can not be combined"):
+        api.changesets_get(order="oldest", **kwargs)

@@ -167,6 +167,31 @@ class OsmApi(
             ) from e
         raise e
 
+    @staticmethod
+    def _bbox_param(
+        min_lon: float | None,
+        min_lat: float | None,
+        max_lon: float | None,
+        max_lat: float | None,
+    ) -> str | None:
+        """
+        Returns the `bbox` query parameter value, or `None` if no
+        coordinate is given.
+
+        If only some of the coordinates are given, `ValueError` is raised.
+        """
+        bbox = (min_lon, min_lat, max_lon, max_lat)
+        if all(coord is None for coord in bbox):
+            return None
+        if any(coord is None for coord in bbox):
+            raise ValueError(
+                "A bounding box needs all of min_lon, min_lat, max_lon "
+                "and max_lat, got "
+                f"min_lon={min_lon}, min_lat={min_lat}, "
+                f"max_lon={max_lon}, max_lat={max_lat}"
+            )
+        return ",".join(str(coord) for coord in bbox)
+
     def _do(  # type: ignore[return-value]
         self, action: str, osm_type: str, osm_data: dict[str, Any]
     ) -> dict[str, Any]:

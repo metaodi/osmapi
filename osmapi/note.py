@@ -117,10 +117,26 @@ class NoteMixin:
         return self._note_action(path, comment, optional_auth=False)
 
     def notes_search(
-        self: "OsmApi", query: str, limit: int = 100, closed: int = 7
+        self: "OsmApi",
+        query: str | None = None,
+        limit: int = 100,
+        closed: int = 7,
+        min_lon: float | None = None,
+        min_lat: float | None = None,
+        max_lon: float | None = None,
+        max_lat: float | None = None,
+        userid: int | None = None,
+        username: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        sort: str | None = None,
+        order: str | None = None,
     ) -> list[dict[str, Any]]:
         """
-        Returns a list of dicts of notes that match the given search query.
+        Returns a list of dicts of notes that match the given search criteria.
+
+        `query` is a text to search for in the notes and their comments.
+        It is optional, so you can e.g. search all notes of a user.
 
         The limit parameter defines how many results should be returned.
 
@@ -128,13 +144,54 @@ class NoteMixin:
         to no longer be returned.
         The value 0 means only open bugs are returned,
         -1 means all bugs are returned.
+
+        The bounding box is only applied if all four of `min_lon`,
+        `min_lat`, `max_lon` and `max_lat` are given.
+
+        `userid` or `username` restrict the search to notes that the given
+        user has commented on. Unlike `changesets_get`, an unknown user is
+        reported by the API as `OsmApi.ApiError` (HTTP 400).
+
+        `date_from` and `date_to` restrict the search to a time range
+        (`date_to` defaults to now on the API side). The range applies to
+        the creation date, or to the last update date if
+        `sort="updated_at"`.
+
+        `sort` is either `"updated_at"` (default) or `"created_at"`.
+
+        `order` is either `"newest"` (default, newest first) or `"oldest"`.
+
+        If only some of the bounding box values are given,
+        `ValueError` is raised.
+
+        If `date_to` is given without `date_from`, if `sort` is neither
+        `"updated_at"` nor `"created_at"`, or if `order` is neither
+        `"newest"` nor `"oldest"`, `ValueError` is raised.
         """
+        _validate_notes_search_args(date_from, date_to, sort, order)
+
         uri = "/api/0.6/notes/search"
         params: dict[str, Any] = {
-            "q": query,
             "limit": limit,
             "closed": closed,
         }
+        if query is not None:
+            params["q"] = query
+        bbox = self._bbox_param(min_lon, min_lat, max_lon, max_lat)
+        if bbox is not None:
+            params["bbox"] = bbox
+        if userid:
+            params["user"] = userid
+        if username:
+            params["display_name"] = username
+        if date_from:
+            params["from"] = date_from
+        if date_to:
+            params["to"] = date_to
+        if sort:
+            params["sort"] = sort
+        if order == "oldest":
+            params["order"] = order
         data = self._session._get(uri, params=params)
         return parser.parse_notes(data)
 
@@ -174,3 +231,17 @@ class NoteMixin:
             Element, dom.OsmResponseToDom(result, tag="note", single=True)
         )
         return dom.dom_parse_note(note_element)
+
+
+def _validate_notes_search_args(
+    date_from: str | None,
+    date_to: str | None,
+    sort: str | None,
+    order: str | None,
+) -> None:
+    if date_to and not date_from:
+        raise ValueError("date_to requires date_from")
+    if sort not in (None, "updated_at", "created_at"):
+        raise ValueError(f"sort must be 'updated_at' or 'created_at', got {sort!r}")
+    if order not in (None, "newest", "oldest"):
+        raise ValueError(f"order must be 'newest' or 'oldest', got {order!r}")

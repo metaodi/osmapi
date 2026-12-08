@@ -349,3 +349,59 @@ def test_notes_search_with_limit_and_closed(api, add_response):
         "limit": "10",
         "closed": "-1",
     }
+
+
+def test_notes_search_without_query(api, add_response):
+    """`q` is optional on the API side, e.g. to search all notes of a user."""
+    resp = add_response(GET, "/notes/search", filename="test_notes_search.xml")
+
+    api.notes_search(username="metaodi")
+
+    assert resp.calls[0].request.params == {
+        "limit": "100",
+        "closed": "7",
+        "display_name": "metaodi",
+    }
+
+
+def test_notes_search_with_all_filters(api, add_response):
+    resp = add_response(GET, "/notes/search", filename="test_notes_search.xml")
+
+    api.notes_search(
+        "street",
+        min_lon=11.9,
+        min_lat=57.7,
+        max_lon=12.0,
+        max_lat=57.8,
+        userid=1841,
+        date_from="2014-01-01T00:00:00Z",
+        date_to="2015-01-01T00:00:00Z",
+        sort="created_at",
+        order="oldest",
+    )
+
+    assert resp.calls[0].request.params == {
+        "q": "street",
+        "limit": "100",
+        "closed": "7",
+        "bbox": "11.9,57.7,12.0,57.8",
+        "user": "1841",
+        "from": "2014-01-01T00:00:00Z",
+        "to": "2015-01-01T00:00:00Z",
+        "sort": "created_at",
+        "order": "oldest",
+    }
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"min_lon": 11.9}, "bounding box needs all of"),
+        ({"date_to": "2015-01-01T00:00:00Z"}, "date_to requires date_from"),
+        ({"sort": "id"}, "sort must be"),
+        ({"order": "random"}, "order must be"),
+    ],
+)
+def test_notes_search_invalid_args_raise(api, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        api.notes_search("street", **kwargs)
